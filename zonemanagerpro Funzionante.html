@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  
+  <style>
+    html, body, #map {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+    }
+  </style>
+</head>
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZoneManager Pro</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+body { margin:0; font-family:Arial; overflow:hidden; }
+#map { height:100vh; }
+
+/* Loader overlay */
+#loaderOverlay{
+  position:absolute;left:0;right:0;top:0;bottom:0;
+  display:flex;align-items:center;justify-content:center;z-index:5000;pointer-events:none;opacity:0;transition:opacity .18s ease;
+}
+#loaderOverlay.visible{pointer-events:auto;opacity:1}
+#loaderBox{min-width:260px;background:rgba(255,255,255,0.98);padding:12px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,0.25);display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.loader-row{display:flex;align-items:center;gap:10px}
+.loader-spinner{width:28px;height:28px;border-radius:50%;border:4px solid #e0e0e0;border-top-color:#1565c0;animation:spin .9s linear infinite}
+.loader-text{font-size:14px;color:#222}
+.progress-wrap{background:#f1f1f1;height:10px;border-radius:6px;overflow:hidden}
+.progress-bar{height:100%;width:0;background:#1565c0;transition:width .15s linear}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.login-box{
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  background:white;
+  padding:16px;
+  border-radius:12px;
+  box-shadow:0 10px 40px rgba(0,0,0,0.3);
+  width:320px;
+  max-width:90%;
+  z-index:3000;
+}
+
+.login-box input{
+  width:100%;
+  box-sizing:border-box;
+  padding:10px;
+  margin:8px 0;
+  font-size:14px;
+}
+
+.login-box button{
+  width:100%;
+  padding:14px;
+  background:#1565c0;
+  color:white;
+  border:none;
+  border-radius:8px;
+  font-size:16px;
+}
+
+.top-bar{
+  position:absolute;
+  top:10px;
+  left:10px;
+  right:10px;
+  display:flex;
+  justify-content:space-between;
+  z-index:2000;
+}
+
+/* Left stacked controls under zoom */
+#leftControls{
+  position:absolute;
+  top:80px;
+  left:10px;
+  z-index:3000;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  width:180px;
+}
+#leftControls select, #leftControls button{
+  width:100%;
+  padding:8px 10px;
+  border-radius:8px;
+  border:none;
+  font-size:14px;
+  display:block;
+  text-align:left;
+}
+#leftControls .menu-btn{width:100%}
+
+select, .menu-btn{
+  padding:10px;
+  border-radius:8px;
+  border:none;
+  font-size:14px;
+}
+
+.menu-btn{
+  background:#1565c0;
+  color:white;
+}
+
+.status{
+  position:absolute;
+  bottom:20px;
+  left:50%;
+  transform:translateX(-50%);
+  background:#111;
+  color:white;
+  padding:10px 20px;
+  border-radius:8px;
+  z-index:2000;
+  font-size:14px;
+}
+
+.side-popup{
+  position:absolute;
+  bottom:80px;
+  left:50%;
+  transform:translateX(-50%);
+  background:rgb(255, 255, 255);
+  padding:15px;
+  border-radius:12px;
+  box-shadow:0 5px 25px rgba(0,0,0,0.3);
+  z-index:2000;
+}
+
+.side-popup button{
+  margin:5px;
+  padding:10px 15px;
+  border:none;
+  border-radius:8px;
+  background:#1565c0;
+  color:white;
+}
+
+.history-panel{
+  position:absolute;
+  top:0;
+  right:-100%;
+  width:85%;
+  height:100%;
+  background:white;
+  overflow-y:auto;
+  transition:0.3s;
+  z-index:4000;
+  padding:20px;
+}
+
+.history-panel.open{
+  right:0;
+}
+
+.hidden{ display:none; }
+
+/* Assignment label styling */
+.assignment-tooltip{
+  background: rgba(255,255,255,0.95);
+  border-radius:6px;
+  padding:4px 8px;
+  font-size:12px;
+  color:#111;
+  border:1px solid rgba(0,0,0,0.08);
+  box-shadow:0 2px 6px rgba(0,0,0,0.12);
+}
+.assignment-tooltip.multiline{ white-space:normal; line-height:1.1; }
+/* While login is shown, hide the rest of the UI so only login inputs are visible */
+body.show-login .top-bar,
+body.show-login #map,
+body.show-login #leftControls,
+body.show-login #historyPanel,
+body.show-login #statusBar,
+body.show-login #sideSelector,
+body.show-login #loaderOverlay{
+  display:none !important;
+}
+</style>
+</head>
+<body>
+
+<div id="loaderOverlay" aria-hidden="true">
+  <div id="loaderBox">
+    <div class="loader-row">
+      <div class="loader-spinner" aria-hidden="true"></div>
+      <div class="loader-text" id="loaderMessage">Caricamento...</div>
+    </div>
+    <div class="progress-wrap"><div id="progressBar" class="progress-bar"></div></div>
+    <div style="font-size:12px;color:#666;text-align:right"><span id="loaderPercent">0%</span></div>
+  </div>
+</div>
+
+<div id="loginBox" class="login-box">
+  <input type="text" id="username" placeholder="Nome utente">
+  <input type="password" id="password" placeholder="Password">
+  <button onclick="login()">Accedi</button>
+</div>
+
+<div class="top-bar hidden" id="topBar">
+  <!-- top bar reserved for global controls; neighborhood panel moved into leftControls to avoid overlap -->
+</div>
+
+<div id="historyPanel" class="history-panel">
+  <button onclick="closeHistory()" style="
+    background:#ffffff;
+    color:white;
+    border:none;
+    padding:10px 15px;
+    border-radius:8px;
+    margin-bottom:15px;
+    width:100%;
+  ">Chiudi</button>
+  <div id="dateTableContainer" style="margin-bottom:15px;background:rgba(255,255,255,0.95);border-radius:8px;padding:8px">
+    <h4 style="margin:0 0 8px 0;font-size:13px;font-weight:700">Seleziona Data</h4>
+    <div id="dateTable" style="display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+  <div id="historyContent"></div>
+</div>
+
+<div id="statusBar" class="status hidden"></div>
+
+<div id="sideSelector" class="side-popup hidden">
+  <p>Seleziona lato:</p>
+  <button onclick="selectSide('Pari')">Pari</button>
+  <button onclick="selectSide('Dispari')">Dispari</button>
+  <button onclick="selectSide('Entrambi')">Entrambi</button>
+  <button onclick="cancelSelection()" style="background:#c62828;">Annulla</button>
+</div>
+
+<div id="map"></div>
+
+<!-- Left stacked controls (under zoom buttons) -->
+<div id="leftControls">
+  <select id="userSelect" onchange="changeUser()">
+    <option value="" selected>-- Utente --</option>
+    <option value="Bruno">Bruno</option>
+    <option value="Capaccioli">Capaccioli</option>
+    <option value="Cardamone">Cardamone</option>
+    <option value="Cresci">Cresci</option>
+    <option value="Curzi">Curzi</option>
+    <option value="Jovene">Jovene</option>
+    <option value="Marongiu">Marongiu</option>
+    <option value="Mollo">Mollo</option>
+    <option value="Orlando">Orlando</option>
+    <option value="Zappa">Zappa</option>
+
+  </select>
+  <select id="citySelect" onchange="changeCity()">
+    <option value="Firenze">Firenze</option>
+    <option value="Scandicci">Scandicci</option>
+    <option value="Sesto Fiorentino">Sesto Fiorentino</option>
+    <option value="Bagno a Ripoli">Bagno a Ripoli</option>
+    <option value="Campi Bisenzio">Campi Bisenzio</option>
+    <option value="Empoli">Empoli</option>
+  </select>
+  <button class="menu-btn" onclick="toggleHistory()">Storico</button>
+  <div id="neighborhoodPanel" style="background:rgba(255,255,255,0.95); padding:8px; border-radius:8px; max-height:260px; overflow:auto; width:100%; margin-top:6px;">
+    <div style="font-weight:600;margin-bottom:6px">Quartieri</div>
+    <div id="neighborhoodContent">Seleziona una città per caricare i quartieri</div>
+  </div>
+</div>
+
+<script>
+
+const SUPABASE_URL = "https://cexnstameeosaucbyjcw.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNleG5zdGFtZWVvc2F1Y2J5amN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIyMzQwNzcsImV4cCI6MjA4NzgxMDA3N30.gpKeN4dGldW_m8vHsdGRXz69lB_Q1Ip5Rydgm7DHaHA";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
+let map, streetLayer;
+let selectedStreet=null,startPoint=null,endPoint=null;
+let tempLine=null; // LINEA TEMPORANEA PER ANTEPRIMA
+
+/* ===== COLORI UTENTE ===== */
+const userColors = {};
+const colorPalette = ["#e53935","#8e24aa","#3949ab","#00897b","#f4511e","#6d4c41","#546e7a","#43a047"];
+function getUserColor(username){
+  if(!userColors[username]){
+    const index = Object.keys(userColors).length % colorPalette.length;
+    userColors[username] = colorPalette[index];
+  }
+  return userColors[username];
+}
+
+// Fixed neighborhoods to avoid Overpass for known cities (faster)
+const FIXED_NEIGHBORHOODS = {
+  "Firenze": [
+    "Quartiere 1",
+    "Quartiere 2",
+    "Quartiere 3",
+    "Quartiere 4",
+    "Quartiere 5",
+  ]
+};
+
+/* ===== LOGIN ===== */
+async function login(){
+  const user=document.getElementById("username").value.trim();
+  const pass=document.getElementById("password").value.trim();
+
+  try{
+    // Try direct sign-in assuming the input is an email
+    let { data, error } = await supabaseClient.auth.signInWithPassword({ email:user, password:pass });
+    // If failed and input doesn't look like an email, try to find email from `profiles` table
+    if(error && !user.includes('@')){
+      try{
+        const { data:profile, error:pf } = await supabaseClient.from('profiles').select('email').eq('username', user).maybeSingle();
+        if(pf){ /* ignore profile fetch error */ }
+        else if(profile && profile.email){
+          ({ data, error } = await supabaseClient.auth.signInWithPassword({ email:profile.email, password:pass }));
+        }
+      }catch(e){ /* ignore */ }
+    }
+
+    if(error){ alert("Credenziali non valide o errore: "+(error.message||JSON.stringify(error))); return; }
+
+    const signedUser = data?.user || data?.session?.user;
+    if(signedUser){
+      // prefer showing username if available, otherwise email
+      currentUser = signedUser.user_metadata?.username || signedUser.email || user;
+      document.getElementById("loginBox").classList.add("hidden");
+      // reveal main UI
+      document.body.classList.remove('show-login');
+      document.getElementById("topBar").classList.remove("hidden");
+      initMap();
+      loadHistory();
+    } else {
+      alert("Credenziali non valide");
+    }
+  }catch(e){
+    alert("Errore di connessione: "+e.message);
+  }
+}
+
+/* ===== MAPPA ===== */
+function initMap(){
+  map=L.map('map').setView([43.7696,11.2558],15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'&copy; OpenStreetMap contributors',
+    maxZoom:20
+}).addTo(map);
+ 
+  map.on("click",mapClickHandler);
+  // redraw crossing nodes when zoom changes (visible only at higher zooms)
+  map.on('zoomend', ()=>{ drawCrossingNodes(); });
+  loadNeighborhoods("Firenze");
+}
+
+function changeCity(){
+  const city=document.getElementById("citySelect").value;
+  loadNeighborhoods(city);
+}
+
+function changeUser(){
+  const user=document.getElementById("userSelect").value;
+  if(user){
+    currentUser = user;
+    showStatus("Utente selezionato: "+user);
+  }
+}
+
+/* ================= SNAP E NODI MAGNETICI ================= */
+let streetNodes = [];
+let nodeMap = {};
+let coordMap = {}; // key -> {lat,lon}
+let graphEdges = {}; // key -> [{key:neighborKey, dist:meters},...]
+let lastComputedRoute = null;
+let crossingLayer = null;
+let assignmentLayer = null;
+let assignmentLayers = {}; // id -> layer
+let dailyAssignmentLayers = {}; // date string -> layerGroup
+let currentVisibleDate = null; // date currently displayed on map (from history click)
+let previewEntries = []; // temporary polylines for current selection
+
+function buildStreetNodes(osm) {
+  streetNodes = [];
+  nodeMap = {};
+  coordMap = {};
+  graphEdges = {};
+
+  // previously we excluded minor highway types to reduce graph size, but for pedestrian
+  // routing we want to follow the actual geometry of the street segment between the
+  // two points, even if it is a footway/path/etc.  Therefore we no longer filter
+  // them out – the graph will include all highway types so the computed route will
+  // always track the street geometry.
+  osm.elements.forEach(el => {
+    if(!(el.type==="way" && el.geometry)) return;
+    // (no exclusion filter: include footway, path, pedestrian, etc.)
+
+    // register nodes and ways
+    for(let i=0;i<el.geometry.length;i++){
+      const p = el.geometry[i];
+      // reduce precision to merge very close nodes and lower memory
+      const key = `${p.lat.toFixed(5)}_${p.lon.toFixed(5)}`;
+      if(!nodeMap[key]) nodeMap[key]={lat:p.lat,lon:p.lon,ways:[]};
+      if(nodeMap[key].ways.indexOf(el.id)===-1) nodeMap[key].ways.push(el.id);
+      if(!coordMap[key]) coordMap[key]={lat:p.lat,lon:p.lon};
+
+      // build edges between consecutive nodes
+      if(i>0){
+        const p0 = el.geometry[i-1];
+        const key0 = `${p0.lat.toFixed(5)}_${p0.lon.toFixed(5)}`;
+        const d = distanceBetweenCoords(p0.lat,p0.lon,p.lat,p.lon);
+        if(!graphEdges[key0]) graphEdges[key0]=[];
+        if(!graphEdges[key]) graphEdges[key]=[];
+        graphEdges[key0].push({key:key,dist:d});
+        graphEdges[key].push({key:key0,dist:d});
+      }
+    }
+  });
+
+  streetNodes = Object.values(nodeMap).map(n=>({lat:n.lat,lon:n.lon,isCrossing:n.ways.length>1}));
+  // draw visible crossing nodes
+  drawCrossingNodes();
+}
+
+function drawCrossingNodes(){
+  if(!window.map) return;
+  // show crossing nodes only at higher zoom levels
+  if(map.getZoom && map.getZoom()<14){ if(crossingLayer){ map.removeLayer(crossingLayer); crossingLayer=null; } return; }
+  if(crossingLayer){ map.removeLayer(crossingLayer); crossingLayer=null; }
+  crossingLayer = L.layerGroup();
+  
+  // Raccogliere tutti i nodi di incrocio
+  const crossingNodes = [];
+  for(const k in nodeMap){
+    const n = nodeMap[k];
+    if(!n || !n.ways || n.ways.length<=1) continue;
+    crossingNodes.push({lat:n.lat,lon:n.lon,key:k});
+  }
+  
+  // Clustering: raggruppa nodi entro 15 metri
+  const clusters = [];
+  const used = new Set();
+  for(const node of crossingNodes){
+    if(used.has(node.key)) continue;
+    const cluster = [node];
+    used.add(node.key);
+    for(const other of crossingNodes){
+      if(used.has(other.key)) continue;
+      const dist = map.distance(L.latLng(node.lat,node.lon),L.latLng(other.lat,other.lon));
+      if(dist < 35){ // 35 metri di tolleranza
+        cluster.push(other);
+        used.add(other.key);
+      }
+    }
+    clusters.push(cluster);
+  }
+  
+  // Disegna un marker per ogni cluster (nel baricentro)
+  for(const cluster of clusters){
+    const avgLat = cluster.reduce((s,n)=>s+n.lat,0)/cluster.length;
+    const avgLon = cluster.reduce((s,n)=>s+n.lon,0)/cluster.length;
+    const m = L.circleMarker([avgLat,avgLon],{
+      radius:6,
+      color:'#ffeb3b',
+      fillColor:'#ffeb3b',
+      fillOpacity:0.9,
+      weight:1,
+      opacity:0.9,
+      interactive:true
+    });
+    m.on('click',()=>{ mapClickHandler({latlng:L.latLng(avgLat,avgLon)}); });
+    m.addTo(crossingLayer);
+  }
+  crossingLayer.addTo(map);
+  
+  // Aggiorna la tabella dei nodi magnetici
+}
+
+
+
+function distanceBetweenCoords(lat1,lon1,lat2,lon2){
+  if(window.map && map.distance) return map.distance(L.latLng(lat1,lon1),L.latLng(lat2,lon2));
+  const R=6371000;
+  const toRad = v=>v*Math.PI/180;
+  const dLat = toRad(lat2-lat1);
+  const dLon = toRad(lon2-lon1);
+  const a = Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)*Math.sin(dLon/2);
+  const c = 2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+  return R*c;
+}
+
+// offset a polyline by a given distance in meters (positive => right, negative => left)
+function offsetPath(latlngs, offsetMeters){
+  if(!offsetMeters || !latlngs || latlngs.length===0) return latlngs;
+  const out = [];
+  for(let i=0;i<latlngs.length;i++){
+    const p = latlngs[i];
+    const prev = latlngs[i-1]||p;
+    const next = latlngs[i+1]||p;
+    const angle = Math.atan2(next.lat - prev.lat, next.lng - prev.lng);
+    const perp = angle + Math.PI/2;
+    // approximate degrees for the offset
+    const latOffset = (offsetMeters / 111320) * Math.cos(perp);
+    const lngOffset = (offsetMeters / (111320 * Math.cos(p.lat * Math.PI/180))) * Math.sin(perp);
+    out.push(L.latLng(p.lat + latOffset, p.lng + lngOffset));
+  }
+  return out;
+}
+
+function findClosestKey(latlng){
+  let min=Infinity, best=null;
+  // limit search to nodes roughly within ~1.5km box to avoid iterating all nodes
+  const delta = 0.015; // ~1.5km
+  const lat = latlng.lat, lon = latlng.lng;
+  for(const k in coordMap){
+    const p = coordMap[k];
+    if(Math.abs(p.lat-lat)>delta || Math.abs(p.lon-lon)>delta) continue;
+    const d = map.distance(latlng,L.latLng(p.lat,p.lon));
+    if(d<min){ min=d; best=k; }
+  }
+  // fallback: if no nearby node found, scan a small sample of nodes (first 200) to avoid empty results
+  if(!best){
+    let count=0;
+    for(const k in coordMap){
+      const p = coordMap[k];
+      const d = map.distance(latlng,L.latLng(p.lat,p.lon));
+      if(d<min){ min=d; best=k; }
+      if(++count>200) break;
+    }
+  }
+  return {key:best,dist:min};
+}
+
+function computeRoute(startLatLng,endLatLng){
+  if(!coordMap || Object.keys(coordMap).length===0) return null;
+  const s = findClosestKey(startLatLng);
+  const e = findClosestKey(endLatLng);
+
+  const startKey = s.key;
+  const endKey = e.key;
+
+  if(!startKey || !endKey) return null;
+
+  const dist = {};
+  const prev = {};
+  const Q = new Set();
+  for(const k in coordMap){ dist[k]=Infinity; Q.add(k); }
+  dist[startKey]=0;
+
+  while(Q.size){
+    let u=null, minD=Infinity;
+    Q.forEach(k=>{ if(dist[k]<minD){minD=dist[k]; u=k;} });
+    if(u===null) break;
+    Q.delete(u);
+    if(u===endKey) break;
+    const neighbors = graphEdges[u]||[];
+    neighbors.forEach(nb=>{
+      if(!Q.has(nb.key)) return;
+      const alt = dist[u]+nb.dist;
+      if(alt<dist[nb.key]){ dist[nb.key]=alt; prev[nb.key]=u; }
+    });
+  }
+
+  if(!prev[endKey] && startKey!==endKey){
+    return null;
+  }
+
+  const pathKeys = [];
+  let cur = endKey;
+  while(cur){ pathKeys.push(cur); if(cur===startKey) break; cur = prev[cur]; }
+  pathKeys.reverse();
+  const latlngs = pathKeys.map(k=>L.latLng(coordMap[k].lat,coordMap[k].lon));
+  lastComputedRoute = latlngs;
+  return latlngs;
+}
+
+function snapToNearestNode(latlng){
+  let minDist=Infinity, closest=null;
+  // consider only crossing nodes (nodi magnetici agli incroci)
+  for(const k in nodeMap){
+    const n = nodeMap[k];
+    if(!n || !n.ways || n.ways.length<=1) continue;
+    const dist = map.distance(latlng,L.latLng(n.lat,n.lon));
+    if(dist<minDist){ minDist=dist; closest=L.latLng(n.lat,n.lon); }
+  }
+  // if not close enough to any crossing, return null to indicate invalid click
+  return minDist<25 ? closest : null;
+}
+
+/* ================= CARICA STRADE ================= */
+// Helper: robust Overpass fetch with multiple endpoints, timeout and basic fallback
+async function fetchOverpass(query, opts={}){
+  const endpoints = [
+    'https://overpass-api.de/api/interpreter',
+    'https://lz4.overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter'
+  ];
+  const timeoutMs = (opts.timeoutSec||25)*1000;
+  for(const ep of endpoints){
+    try{
+      const controller = new AbortController();
+      const id = setTimeout(()=>controller.abort(), timeoutMs);
+      const resp = await fetch(ep, { method: 'POST', body: query, signal: controller.signal });
+      clearTimeout(id);
+      if(!resp.ok){
+        const txt = await resp.text().catch(()=>'<no body>');
+        console.warn('Overpass endpoint error', ep, resp.status, txt && txt.substring ? txt.substring(0,200) : txt);
+        continue;
+      }
+      const contentType = resp.headers.get('content-type') || '';
+      if(contentType.includes('application/json')){
+        return await resp.json();
+      } else {
+        const txt = await resp.text();
+        try{ return JSON.parse(txt); }
+        catch(e){ console.warn('Non-JSON response from', ep); continue; }
+      }
+    }catch(err){
+      console.warn('Fetch to Overpass failed', ep, err && err.message ? err.message : err);
+      continue;
+    }
+  }
+  const error = new Error('All Overpass endpoints failed');
+  error.name = 'OverpassError';
+  throw error;
+}
+
+async function loadCity(city){
+  if(streetLayer) map.removeLayer(streetLayer);
+  const query=`[out:json][timeout:25];
+    area["name"="${city}"]["boundary"="administrative"]->.a;
+    way["highway"]["name"](area.a);
+    out geom;`;
+  let osmData = null;
+  try{
+    showLoader('Caricamento città...');
+    updateLoader(8,'Invio richiesta');
+    updateLoader(30,'Ricezione dati');
+    try{
+      osmData = await fetchOverpass(query);
+    }catch(e){ console.error('Overpass fetch failed', e); hideLoader(); throw e; }
+    updateLoader(60,'Ricevuti dati');
+    updateLoader(60,'Ricevuti dati');
+    buildStreetNodes(osmData);
+    updateLoader(88,'Disegno mappa');
+    hideLoader();
+  }catch(e){ hideLoader(); throw e; }
+  streetLayer=L.geoJSON(osmToGeoJSON(osmData),{
+    style:{color:"#000",weight:3,opacity:0.35},
+    interactive:false,
+    renderer:L.canvas({padding:0.5})
+  }).addTo(map);
+}
+
+// Load list of neighborhoods (quartieri) for a city and render a table
+async function loadNeighborhoods(city){
+  const panel = document.getElementById('neighborhoodContent');
+  panel.innerHTML = 'Caricamento...';
+
+  // If we have a fixed list for this city, use it (very fast)
+  if(FIXED_NEIGHBORHOODS[city]){
+    const names = FIXED_NEIGHBORHOODS[city];
+    let html = '<table style="width:100%;border-collapse:collapse;font-size:13px">';
+    names.forEach(n=>{
+      const esc = n.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const cityEnc = encodeURIComponent(city);
+      const nameEnc = encodeURIComponent(n);
+      html += `<tr><td style="padding:6px;border-bottom:1px solid #eee">${esc}</td><td style="width:80px;text-align:right"><button class="neigh-load-btn" data-city="${cityEnc}" data-neigh="${nameEnc}" style="padding:6px 8px;border-radius:6px;background:#1565c0;color:#fff;border:none">Carica</button></td></tr>`;
+    });
+    html += '</table>';
+    panel.innerHTML = html;
+    hideLoader();
+    return;
+  }
+
+  // Fallback: query Overpass for other cities
+  const safeCity = city.replace(/"/g,'\\"');
+  const query = `[out:json][timeout:25];
+    area["name"="${safeCity}"]["boundary"="administrative"]->.a;
+    (
+      relation["place"="neighbourhood"](area.a);
+      way["place"="neighbourhood"](area.a);
+      relation["place"="suburb"](area.a);
+      way["place"="suburb"](area.a);
+      relation["boundary"="administrative"]["admin_level"~"8|9|10"](area.a);
+      way["boundary"="administrative"]["admin_level"~"8|9|10"](area.a);
+    );
+    out tags;`;
+  try{
+    showLoader('Caricamento quartieri...');
+    updateLoader(6,'Invio richiesta');
+    updateLoader(30,'Ricezione dati');
+    let data;
+    try{
+      data = await fetchOverpass(query);
+    }catch(err){
+      console.error('Overpass fetch failed', err);
+      panel.innerHTML = 'Errore server Overpass. Riprova più tardi.';
+      hideLoader();
+      return;
+    }
+    updateLoader(65,'Elaborazione dati');
+    const names = new Set();
+    data.elements.forEach(el=>{ if(el.tags && el.tags.name) names.add(el.tags.name); });
+    if(names.size===0){ panel.innerHTML = 'Nessun quartiere trovato; carica l\'intera città.'; return; }
+    let html = '<table style="width:100%;border-collapse:collapse;font-size:13px">';
+    names.forEach(n=>{
+      const esc = n.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const cityEnc = encodeURIComponent(city);
+      const nameEnc = encodeURIComponent(n);
+      html += `<tr><td style="padding:6px;border-bottom:1px solid #eee">${esc}</td><td style="width:80px;text-align:right"><button class="neigh-load-btn" data-city="${cityEnc}" data-neigh="${nameEnc}" style="padding:6px 8px;border-radius:6px;background:#1565c0;color:#fff;border:none">Carica</button></td></tr>`;
+    });
+    html += '</table>';
+    panel.innerHTML = html;
+    updateLoader(100,'Pronto');
+    setTimeout(()=>hideLoader(),300);
+  }catch(e){ console.error(e); panel.innerHTML = 'Errore caricamento quartieri'; }
+}
+
+// Generate neighborhood subdivision by clustering POIs (simple DBSCAN)
+async function generateSubdivision(city){
+  const statusEl = document.getElementById('genStatus');
+  if(statusEl) statusEl.innerText = 'Generazione in corso...';
+  const safeCity = city.replace(/"/g,'\\"');
+  // fetch POIs: amenities, shops, tourism, leisure
+  const query = `[out:json][timeout:25];\n  area["name"="${safeCity}"]["boundary"="administrative"]->.a;\n  (node["amenity"](area.a);node["shop"](area.a);node["tourism"](area.a);node["leisure"](area.a););\n  out center;`;
+  try{
+    showLoader('Ricerca POI...'); updateLoader(6,'Invio richiesta POI');
+    updateLoader(30,'Ricezione POI');
+    let data;
+    try{
+      data = await fetchOverpass(query);
+    }catch(err){
+      console.error('Overpass fetch failed', err);
+      if(statusEl) statusEl.innerText = 'Errore server Overpass';
+      hideLoader();
+      return;
+    }
+    const pts = (data.elements||[]).filter(e=>e.lat&&e.lon).map(e=>({lat:e.lat,lon:e.lon,name:e.tags?.name||null,raw:e}));
+    if(pts.length===0){ if(statusEl) statusEl.innerText = 'Nessun POI trovato'; hideLoader(); return; }
+
+    // DBSCAN-like clustering
+    const eps = 350; // meters
+    const minPts = 3;
+    const clusters = [];
+    const visited = new Array(pts.length).fill(false);
+
+    function neighbors(idx){
+      const res = [];
+      for(let j=0;j<pts.length;j++){
+        if(j===idx) continue;
+        const d = map.distance(L.latLng(pts[idx].lat,pts[idx].lon), L.latLng(pts[j].lat,pts[j].lon));
+        if(d<=eps) res.push(j);
+      }
+      return res;
+    }
+
+    for(let i=0;i<pts.length;i++){
+      if(visited[i]) continue;
+      visited[i]=true;
+      const nb = neighbors(i);
+      if(nb.length+1 < minPts) continue; // noise
+      const cluster = [i];
+      const queue = nb.slice();
+      while(queue.length){
+        const j = queue.shift();
+        if(!visited[j]){ visited[j]=true; const nb2 = neighbors(j); if(nb2.length+1>=minPts) queue.push(...nb2); }
+        if(!cluster.includes(j)) cluster.push(j);
+      }
+      clusters.push(cluster);
+    }
+
+    // compute centers
+    const centers = clusters.map((cluster,idx)=>{
+      const sum = cluster.reduce((acc,i)=>{ acc.lat+=pts[i].lat; acc.lon+=pts[i].lon; return acc; },{lat:0,lon:0});
+      const lat = sum.lat/cluster.length; const lon = sum.lon/cluster.length;
+      const name = pts[cluster[0]].name || `Quartiere ${idx+1}`;
+      let maxd=0; cluster.forEach(i=>{ const d = map.distance(L.latLng(lat,lon), L.latLng(pts[i].lat,pts[i].lon)); if(d>maxd) maxd=d; });
+      const radius = Math.min(Math.max(maxd+150,250),1000);
+      return {name,lat,lon,radius,count:cluster.length};
+    });
+
+    const panel = document.getElementById('neighborhoodContent');
+    if(centers.length===0){ if(statusEl) statusEl.innerText='Nessun cluster'; panel.innerHTML='Nessuna cluster trovata'; return; }
+    let html = '<table style="width:100%;border-collapse:collapse;font-size:13px">';
+    centers.forEach((c,i)=>{
+      const label = c.name.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      html += `<tr><td style="padding:6px;border-bottom:1px solid #eee">${label} (${c.count})</td><td style="width:120px;text-align:right"><button class="neigh-gen-load-btn" data-lat="${c.lat}" data-lon="${c.lon}" data-radius="${Math.round(c.radius)}" style="padding:6px 8px;border-radius:6px;background:#1565c0;color:#fff;border:none">Carica</button> <button class="neigh-preview-btn" data-lat="${c.lat}" data-lon="${c.lon}" data-radius="${Math.round(c.radius)}" style="margin-left:6px;padding:6px 8px;border-radius:6px;background:#43a047;color:#fff;border:none">Anteprima</button></td></tr>`;
+    });
+    html += '</table>';
+    panel.innerHTML = html;
+    if(statusEl) statusEl.innerText = `Trovati ${centers.length} centri`;
+    centers.forEach(c=>{ const circ = L.circle([c.lat,c.lon],{radius:c.radius,color:'#ff9800',weight:1,fill:false,interactive:false}).addTo(map); setTimeout(()=>map.removeLayer(circ),8000); });
+    updateLoader(100,'Suddivisione pronta'); setTimeout(()=>hideLoader(),400);
+  }catch(err){ console.error(err); if(document.getElementById('neighborhoodContent')) document.getElementById('neighborhoodContent').innerHTML='Errore generazione'; if(statusEl) statusEl.innerText='Errore'; }
+}
+
+// Load streets around a center using Overpass around() operator
+async function loadNeighborhoodByCenter(lat, lon, radius){
+  if(streetLayer) map.removeLayer(streetLayer);
+  const query = `[out:json][timeout:25];\n  way(around:${radius},${lat},${lon})["highway"]["name"];\n  out geom;`;
+  try{
+    showLoader('Caricamento area...'); updateLoader(6,'Invio richiesta');
+    updateLoader(35,'Ricezione dati');
+    let osmData;
+    try{ osmData = await fetchOverpass(query); }catch(err){ console.error('Overpass fetch failed', err); alert('Errore Overpass: server non disponibile'); hideLoader(); return; }
+    updateLoader(60,'Elaborazione dati');
+    buildStreetNodes(osmData);
+    updateLoader(82,'Disegno mappa');
+    streetLayer = L.geoJSON(osmToGeoJSON(osmData),{style:{color:'#000',weight:3,opacity:0.35},interactive:false,renderer:L.canvas({padding:0.5})}).addTo(map);
+    drawCrossingNodes();
+    try{ map.fitBounds(streetLayer.getBounds(),{maxZoom:16}); }catch(e){}
+    if(document.getElementById('neighborhoodContent')) document.getElementById('neighborhoodContent').innerHTML = `Centro generato: <b>${Math.round(radius)}m</b>`;
+    updateLoader(100,'Pronto'); setTimeout(()=>hideLoader(),300);
+  }catch(e){ console.error(e); alert('Errore caricamento centro: '+e.message); }
+}
+
+// Load only the streets within a selected neighborhood
+async function loadNeighborhood(city, neighborhood){
+  if(streetLayer) map.removeLayer(streetLayer);
+  const safeCity = city.replace(/"/g,'\\"');
+  const safeNeigh = neighborhood.replace(/"/g,'\\"');
+  const query = `[out:json][timeout:25];
+    area["name"="${safeCity}"]["boundary"="administrative"]->.a;
+    area["name"="${safeNeigh}"]["boundary"="administrative"](area.a)->.b;
+    way["highway"]["name"](area.b);
+    out geom;`;
+  try{
+    showLoader('Caricamento quartiere...'); updateLoader(6,'Invio richiesta');
+    updateLoader(35,'Ricezione dati');
+    let osmData;
+    try{ osmData = await fetchOverpass(query); }catch(err){ console.error('Overpass fetch failed', err); alert('Errore server Overpass. Riprova più tardi.'); hideLoader(); return; }
+    updateLoader(60,'Elaborazione dati');
+    buildStreetNodes(osmData);
+    updateLoader(82,'Disegno mappa');
+    streetLayer = L.geoJSON(osmToGeoJSON(osmData),{
+      style:{color:'#000',weight:3,opacity:0.35},
+      interactive:false,
+      renderer:L.canvas({padding:0.5})
+    }).addTo(map);
+    drawCrossingNodes();
+    try{ map.fitBounds(streetLayer.getBounds(),{maxZoom:16}); }catch(e){}
+    document.getElementById('neighborhoodContent').innerHTML = `Quartiere: <b>${neighborhood}</b>`;
+    updateLoader(100,'Pronto'); setTimeout(()=>hideLoader(),300);
+  }catch(e){ alert('Errore caricamento quartiere: '+e.message); }
+}
+
+/* ================= CALCOLO PERCORSO REALISTICO ================= */
+function getSegmentPath(startLatLng,endLatLng,feature){
+  const coords = feature.geometry.coordinates.map(c=>L.latLng(c[1],c[0]));
+  let startIndex=0,endIndex=0,minStart=Infinity,minEnd=Infinity;
+  coords.forEach((c,i)=>{
+    const distStart=map.distance(startLatLng,c);
+    const distEnd=map.distance(endLatLng,c);
+    if(distStart<minStart){ minStart=distStart; startIndex=i; }
+    if(distEnd<minEnd){ minEnd=distEnd; endIndex=i; }
+  });
+  if(startIndex<endIndex) return coords.slice(startIndex,endIndex+1);
+  return coords.slice(endIndex,startIndex+1).reverse();
+}
+
+/* ===== CLICK ===== */
+function mapClickHandler(e){
+  const snappedPoint = snapToNearestNode(e.latlng);
+
+  if(!snappedPoint){
+    showStatus("Clicca vicino a un incrocio (nodo magnetico)");
+    return;
+  }
+
+  if(!startPoint){
+    startPoint = L.latLng(snappedPoint.lat, snappedPoint.lng);
+    L.circleMarker(startPoint,{radius:4,color:"#1976d2"}).addTo(map);
+    showStatus("Seleziona punto FINALE");
+
+    // Assegna automaticamente la strada più vicina al punto iniziale
+    if(streetLayer){
+      let minDist = Infinity;
+      streetLayer.eachLayer(layer=>{
+        const latlngs = layer.feature.geometry.coordinates.map(c=>L.latLng(c[1],c[0]));
+        latlngs.forEach(ll=>{
+          const d = map.distance(startPoint,ll);
+          if(d<minDist){ minDist=d; selectedStreet=layer.feature; }
+        });
+      });
+    }
+
+    return;
+  }
+
+  endPoint = L.latLng(snappedPoint.lat, snappedPoint.lng);
+  L.circleMarker(endPoint,{radius:4,color:"green"}).addTo(map);
+
+  // Assegna automaticamente la strada più vicina al punto finale se non già selezionata
+  if(streetLayer && !selectedStreet){
+    let minDist = Infinity;
+    streetLayer.eachLayer(layer=>{
+      const latlngs = layer.feature.geometry.coordinates.map(c=>L.latLng(c[1],c[0]));
+      latlngs.forEach(ll=>{
+        const d = map.distance(endPoint,ll);
+        if(d<minDist){ minDist=d; selectedStreet=layer.feature; }
+      });
+    });
+  }
+
+  // LINEA TEMPORANEA ANTEPRIMA lungo il segmento reale
+  if(tempLine) map.removeLayer(tempLine);
+  // rimuovi preview precedenti dal layer attuale
+  previewEntries.forEach(pl=>{ if(assignmentLayer && assignmentLayer.hasLayer(pl)) assignmentLayer.removeLayer(pl); map.removeLayer(pl); });
+  previewEntries = [];
+
+  // prova a calcolare un percorso realistico lungo le strade (grafo)
+  const route = computeRoute(startPoint,endPoint);
+  let coordsForPreview;
+  if(route && route.length>0){
+    coordsForPreview = route;
+    tempLine = L.polyline(route,{color:"#1976d2",weight:2,dashArray:"6,6",renderer:L.canvas()}).addTo(map);
+  } else if(selectedStreet){
+    // fallback: segmento sulla singola strada selezionata
+    const segmentCoords = getSegmentPath(startPoint,endPoint,selectedStreet);
+    coordsForPreview = segmentCoords;
+    tempLine = L.polyline(segmentCoords,{color:"#1976d2",weight:2,dashArray:"6,6",renderer:L.canvas()}).addTo(map);
+  } else {
+    coordsForPreview = [startPoint,endPoint];
+    tempLine = L.polyline(coordsForPreview,{color:"#1976d2",weight:2,dashArray:"6,6",renderer:L.canvas()}).addTo(map);
+  }
+
+  // aggiorna il layer corrente con l'anteprima
+  if(!assignmentLayer){ assignmentLayer = L.layerGroup().addTo(map); }
+  const previewPoly = L.polyline(coordsForPreview,{color:"#1976d2",weight:2,opacity:0.5,renderer:L.canvas(),dashArray:"4,4"}).addTo(assignmentLayer);
+  previewEntries.push(previewPoly);
+
+  document.getElementById("sideSelector").classList.remove("hidden");
+}
+
+/* ===== SALVATAGGIO SEGMENTO DEFINITIVO ===== */
+// helper: determine if two routes share any point within tolerance (meters)
+function routesOverlap(routeA, routeB, tol=5){
+  if(!routeA || !routeB) return false;
+  for(const a of routeA){
+    for(const b of routeB){
+      if(map.distance(a,b) <= tol) return true;
+    }
+  }
+  return false;
+}
+
+async function selectSide(side){
+  if(!startPoint || !endPoint) return;
+
+  // Rimuove linea provvisoria
+  if(tempLine){ map.removeLayer(tempLine); tempLine=null; }
+
+  // Calcola percorso definitivo lungo la strada più vicina
+  // preferisci il percorso calcolato dal grafo, altrimenti segmento singolo
+  const segmentCoords = lastComputedRoute && lastComputedRoute.length>0 ? lastComputedRoute : (selectedStreet ? getSegmentPath(startPoint,endPoint,selectedStreet) : [startPoint,endPoint]);
+  const userColor = getUserColor(currentUser);
+  // ensure assignmentLayer exists so previews get cleared
+  if(!assignmentLayer){ assignmentLayer = L.layerGroup().addTo(map); }
+  // if user selected "Entrambi" we show two parallel preview lines
+  if(side === 'Entrambi'){
+    const spacing = 3;
+    const left = offsetPath(segmentCoords, spacing/2);
+    const right = offsetPath(segmentCoords, -spacing/2);
+    L.polyline(left,{color:userColor,weight:6,renderer:L.canvas()}).addTo(assignmentLayer);
+    L.polyline(right,{color:userColor,weight:6,renderer:L.canvas()}).addTo(assignmentLayer);
+  } else {
+    L.polyline(segmentCoords,{color:userColor,weight:6,renderer:L.canvas()}).addTo(assignmentLayer);
+  }
+
+  const today = new Date().toISOString().split("T")[0];
+  const streetName = selectedStreet ? selectedStreet.properties.name : "Senza nome";
+
+  // enforce assignment rules limited to overlapping segments
+  const { data: existing, error: fetchErr } = await supabaseClient.from("assignments").select("*").eq("street_name",streetName).eq("assignment_date",today);
+  if(fetchErr){ alert("Errore controllo assegnazioni: "+fetchErr.message); return; }
+  let overlaps = [];
+  if(existing && existing.length){
+    // compute route for new segment once
+    const newRoute = computeRoute(startPoint,endPoint) || [startPoint,endPoint];
+    existing.forEach(r=>{
+      const existingStart = L.latLng(r.start_lat,r.start_lng);
+      const existingEnd = L.latLng(r.end_lat,r.end_lng);
+      const existingRoute = computeRoute(existingStart,existingEnd) || [existingStart,existingEnd];
+      if(routesOverlap(newRoute, existingRoute)){
+        overlaps.push(r);
+      }
+    });
+  }
+  if(overlaps.length){
+    if(overlaps.some(r=>r.side==="Entrambi")){
+      alert("Questa porzione è già stata presa per entrambi i lati oggi."); return;
+    }
+    if(side==="Entrambi"){
+      alert("Non è possibile selezionare 'Entrambi' perché questa porzione ha già assegnazioni oggi."); return;
+    }
+    const uniqueUsers = [...new Set(overlaps.map(r=>r.user_name))];
+    if(uniqueUsers.length>=2){
+      alert("Questa porzione è già assegnata da due utenti oggi."); return;
+    }
+  }
+
+  const { data: inserted, error: insertErr } = await supabaseClient.from("assignments").insert({
+    street_name: streetName,
+    user_name: currentUser,
+    assignment_date: today,
+    start_lat: startPoint.lat,
+    start_lng: startPoint.lng,
+    end_lat: endPoint.lat,
+    end_lng: endPoint.lng,
+    side: side
+  }).select();
+  if(insertErr){ alert("Errore salvataggio: "+insertErr.message); return; }
+
+  // Salva la geometria in localStorage per persistenza locale
+  if(inserted && inserted.length>0){
+    const assignmentId = inserted[0].id;
+    const geometryData = segmentCoords.map(c=>({lat:c.lat,lng:c.lng}));
+    localStorage.setItem(`geometry_${assignmentId}`, JSON.stringify(geometryData));
+  }
+
+  resetSelection();
+  // reload history which will draw the new polyline
+  await loadHistory();
+}
+
+/* ===== STORICO ===== */
+async function loadHistory(){
+  // clear existing layers
+  if(assignmentLayer){ map.removeLayer(assignmentLayer); assignmentLayer=null; assignmentLayers = {}; }
+  Object.values(dailyAssignmentLayers).forEach(l=>{ if(map.hasLayer(l)) map.removeLayer(l); });
+  dailyAssignmentLayers = {};
+  assignmentLayer = L.layerGroup().addTo(map);
+  currentVisibleDate = null; // reset any previously selected day
+
+  const {data} = await supabaseClient.from("assignments").select("*").order("assignment_date",{ascending:false});
+  
+  // prepare grouping by street/date/side for offset calculations
+  const sideGroups = {}; // key: date|street|side -> [r,...]
+  data.forEach(r=>{
+    const key = `${r.assignment_date}|${r.street_name}|${r.side}`;
+    if(!sideGroups[key]) sideGroups[key] = [];
+    sideGroups[key].push(r);
+  });
+  Object.values(sideGroups).forEach(arr=>{
+    arr.forEach((r,i)=>{
+      r._countSide = arr.length;
+      r._idxSide = i;
+    });
+  });
+
+  let grouped={};
+  data.forEach(r=>{
+    if(!grouped[r.assignment_date]) grouped[r.assignment_date]={};
+    if(!grouped[r.assignment_date][r.user_name]) grouped[r.assignment_date][r.user_name]=[];
+    grouped[r.assignment_date][r.user_name].push(r);
+
+
+    // Carica la geometria da localStorage se disponibile, altrimenti calcola
+    let baseCoords = null;
+    try{
+      const cachedGeometry = localStorage.getItem(`geometry_${r.id}`);
+      if(cachedGeometry){
+        const parsed = JSON.parse(cachedGeometry);
+        baseCoords = parsed.map(p=>L.latLng(p.lat,p.lng));
+      }
+    }catch(e){ /* ignora errori di parsing */ }
+    
+    if(!baseCoords){
+      const latlngs = [L.latLng(r.start_lat,r.start_lng), L.latLng(r.end_lat,r.end_lng)];
+      const route = computeRoute(L.latLng(r.start_lat,r.start_lng), L.latLng(r.end_lat,r.end_lng));
+      baseCoords = route && route.length>0 ? route : latlngs;
+    }
+    const color = getUserColor(r.user_name);
+    const segments = [];
+    const spacing = 3; // meters between parallel lines
+    if(r.side === "Entrambi"){
+      // both sides of the street
+      segments.push(offsetPath(baseCoords, spacing/2));
+      segments.push(offsetPath(baseCoords, -spacing/2));
+    } else {
+      // determine base offset according to chosen side
+      let sideOffset = (r.side === "Pari") ? -spacing/2 : spacing/2;
+      // if there are multiple assignments sharing same street/date/side,
+      // distribute them around the base offset so they don't stack.
+      if(r._countSide && r._countSide>1){
+        const extra = (r._idxSide - (r._countSide-1)/2) * spacing;
+        sideOffset += extra;
+      }
+      segments.push(offsetPath(baseCoords, sideOffset));
+    }
+
+    const stored = [];
+    segments.forEach(coords=>{
+      const pl = L.polyline(coords,{color:color,weight:6,renderer:L.canvas(),interactive:true});
+      // ensure the polyline can receive clicks and appears above other layers
+      const popupHtml = `<div style="font-size:14px;"><b>${r.assignment_date}</b><br><b>${r.user_name}</b> - ${r.side}<br><br><button class="popup-delete-btn" data-id="${r.id}" style="padding:6px 10px;background:#c62828;color:#fff;border:none;border-radius:6px;">Elimina</button></div>`;
+      pl.bindPopup(popupHtml);
+      pl.on('click', ()=>{ pl.openPopup(); });
+
+      // add to global and per-day layers
+      pl.addTo(assignmentLayer);
+      if(!dailyAssignmentLayers[r.assignment_date]) dailyAssignmentLayers[r.assignment_date] = L.layerGroup();
+      pl.addTo(dailyAssignmentLayers[r.assignment_date]);
+      // bring to front so it intercepts clicks when overlapping
+      if(pl.bringToFront) try{ pl.bringToFront(); }catch(e){}
+      stored.push(pl);
+    });
+    assignmentLayers[r.id] = stored.length===1 ? stored[0] : stored;
+  });
+
+
+  // build date table in top section
+  let dateHtml = '';
+  const sortedDates = Object.keys(grouped).sort().reverse();
+  for(const date of sortedDates){
+    let assignmentCount = 0;
+    for(const user in grouped[date]){
+      assignmentCount += grouped[date][user].length;
+    }
+    dateHtml += `<button class="date-select-btn" onclick="showDateLayer('${date}')" style="padding:10px;background:#fff;border:1px solid #ddd;border-radius:8px;cursor:pointer;text-align:left;font-size:13px;transition:all .2s" data-date="${date}">${date} • ${assignmentCount} assegnazioni</button>`;
+  }
+  document.getElementById('dateTable').innerHTML = dateHtml;
+  
+  // add click listener to show all dates button
+  const dateButtons = document.querySelectorAll('.date-select-btn');
+  dateButtons.forEach(btn=>{
+    btn.addEventListener('click',(e)=>{
+      const d = e.currentTarget.getAttribute('data-date');
+      showDateLayer(d);
+    });
+  });
+
+  // build history HTML with clickable dates
+  let html="<h3>Storico</h3>";
+  for(const date in grouped){
+    html+=`<h4 class="history-date" data-date="${date}" style="cursor:pointer;color:#1565c0;text-decoration:underline;">${date}</h4>`;
+    for(const user in grouped[date]){
+      html+=`<b style="color:${getUserColor(user)}">${user}</b><ul>`;
+      grouped[date][user].forEach(r=>{
+        html+=`<li>${r.street_name} - ${r.side} <button class="delete-assignment-btn" data-id="${r.id}" style="margin-left:8px;padding:4px 6px;background:#c62828;color:#fff;border:none;border-radius:4px;">Elimina</button></li>`;
+      });
+      html+="</ul>";
+    }
+  }
+  document.getElementById("historyContent").innerHTML=html;
+  updateHistoryDateStyles();
+}
+
+function showDateLayer(date){
+  // hide all daily layers
+  Object.keys(dailyAssignmentLayers).forEach(d=>{
+    if(map.hasLayer(dailyAssignmentLayers[d])) map.removeLayer(dailyAssignmentLayers[d]);
+  });
+  if(date && dailyAssignmentLayers[date]){
+    // hide global layer while focusing specific day
+    if(assignmentLayer && map.hasLayer(assignmentLayer)) map.removeLayer(assignmentLayer);
+    map.addLayer(dailyAssignmentLayers[date]);
+    currentVisibleDate = date;
+  } else {
+    // no specific date -> show all assignments
+    if(assignmentLayer && !map.hasLayer(assignmentLayer)) map.addLayer(assignmentLayer);
+    currentVisibleDate = null;
+  }
+  updateHistoryDateStyles();
+}
+
+function updateHistoryDateStyles(){
+  document.querySelectorAll('.history-date').forEach(el=>{
+    if(el.getAttribute('data-date')===currentVisibleDate){
+      el.style.fontWeight = 'bold';
+      el.style.color = '#d32f2f';
+    } else {
+      el.style.fontWeight = 'normal';
+      el.style.color = '#1565c0';
+    }
+  });
+  // Aggiorna anche lo stile dei bottoni data nella tabella
+  document.querySelectorAll('.date-select-btn').forEach(btn=>{
+    const d = btn.getAttribute('data-date');
+    if(d === currentVisibleDate){
+      btn.style.background = '#d32f2f';
+      btn.style.color = '#fff';
+      btn.style.fontWeight = 'bold';
+    } else {
+      btn.style.background = '#fff';
+      btn.style.color = '#111';
+      btn.style.fontWeight = 'normal';
+    }
+  });
+}
+
+
+async function deleteAssignment(id){
+  if(!confirm('Eliminare questa assegnazione?')) return;
+  const { error } = await supabaseClient.from('assignments').delete().eq('id', id);
+  if(error){ alert('Errore eliminazione: '+error.message); return; }
+  const entry = assignmentLayers[id];
+  if(entry){
+    const items = Array.isArray(entry) ? entry : [entry];
+    items.forEach(pl=>{
+      assignmentLayer.removeLayer(pl);
+      Object.values(dailyAssignmentLayers).forEach(l=>{ if(l.hasLayer && l.hasLayer(pl)) l.removeLayer(pl); });
+    });
+    delete assignmentLayers[id];
+  }
+  await loadHistory();
+}
+
+// Delegated click handler for dynamically generated buttons
+document.addEventListener('click', function(e){
+  const target = e.target;
+  if(!target || !target.classList) return;
+  if(target.classList.contains('neigh-load-btn')){
+    const cityEnc = target.getAttribute('data-city');
+    const neighEnc = target.getAttribute('data-neigh');
+    try{ const city = decodeURIComponent(cityEnc); const neigh = decodeURIComponent(neighEnc); loadNeighborhood(city,neigh); }catch(err){ loadNeighborhood(decodeURIComponent(cityEnc), decodeURIComponent(neighEnc)); }
+    return;
+  }
+  if(target.classList.contains('neigh-gen-load-btn')){
+    const lat = Number(target.getAttribute('data-lat'));
+    const lon = Number(target.getAttribute('data-lon'));
+    const radius = Number(target.getAttribute('data-radius'));
+    if(!isNaN(lat) && !isNaN(lon) && !isNaN(radius)) loadNeighborhoodByCenter(lat,lon,radius);
+    return;
+  }
+  if(target.classList.contains('neigh-preview-btn')){
+    const lat = Number(target.getAttribute('data-lat'));
+    const lon = Number(target.getAttribute('data-lon'));
+    const radius = Number(target.getAttribute('data-radius'));
+    if(!isNaN(lat) && !isNaN(lon) && !isNaN(radius)){
+      const tmp = L.circle([lat,lon],{radius:radius,color:'#ff9800',weight:2,fill:false}).addTo(map);
+      setTimeout(()=>map.removeLayer(tmp),8000);
+    }
+    return;
+  }
+  if(target.classList.contains('node-center-btn')){
+    const lat = Number(target.getAttribute('data-lat'));
+    const lon = Number(target.getAttribute('data-lon'));
+    if(!isNaN(lat) && !isNaN(lon)){
+      map.setView([lat, lon], 17);
+      L.circleMarker([lat, lon], {
+        radius: 8,
+        color: '#ff0000',
+        fillColor: '#ff0000',
+        fillOpacity: 0.7,
+        weight: 2,
+        opacity: 0.8
+      }).addTo(map);
+    }
+    return;
+  }
+  if(target.classList.contains('history-date')){
+    const date = target.getAttribute('data-date');
+    if(date===currentVisibleDate){
+      showDateLayer(null); // toggle off
+    } else {
+      showDateLayer(date);
+    }
+    return;
+  }
+  if(target.classList.contains('delete-assignment-btn') || target.classList.contains('popup-delete-btn')){
+    const id = target.getAttribute('data-id');
+    if(id) deleteAssignment(id);
+    return;
+  }
+});
+
+function toggleHistory(){
+  const panel=document.getElementById("historyPanel");
+  panel.classList.toggle("open");
+  if(panel.classList.contains("open")) map.dragging.disable();
+  else map.dragging.enable();
+}
+
+function closeHistory(){
+  document.getElementById("historyPanel").classList.remove("open");
+  map.dragging.enable();
+}
+
+
+
+/* ===== UTILITY ===== */
+function resetSelection(){
+  startPoint=null;
+  endPoint=null;
+  selectedStreet=null;
+  if(tempLine){ map.removeLayer(tempLine); tempLine=null; }
+  // remove preview entries from layer
+  previewEntries.forEach(pl=>{ if(assignmentLayer && assignmentLayer.hasLayer(pl)) assignmentLayer.removeLayer(pl); map.removeLayer(pl); });
+  previewEntries = [];
+  document.getElementById("sideSelector").classList.add("hidden");
+  showStatus("Segmento salvato");
+}
+
+function cancelSelection(){
+  resetSelection();
+}
+
+function showStatus(text){
+  const bar=document.getElementById("statusBar");
+  bar.innerText=text;
+  bar.classList.remove("hidden");
+  setTimeout(()=>bar.classList.add("hidden"),2000);
+}
+
+// Loader control
+function showLoader(message){
+  const o=document.getElementById('loaderOverlay');
+  const m=document.getElementById('loaderMessage');
+  const p=document.getElementById('progressBar');
+  const pct=document.getElementById('loaderPercent');
+  if(m) m.innerText = message||'Caricamento...';
+  if(p) p.style.width='4%';
+  if(pct) pct.innerText='4%';
+  if(o) o.classList.add('visible');
+}
+function updateLoader(percent, message){
+  const p=document.getElementById('progressBar');
+  const m=document.getElementById('loaderMessage');
+  const pct=document.getElementById('loaderPercent');
+  if(p) p.style.width = Math.min(100,Math.max(0,percent)) + '%';
+  if(pct) pct.innerText = Math.round(Math.min(100,Math.max(0,percent))) + '%';
+  if(m && message) m.innerText = message;
+}
+function hideLoader(){
+  const o=document.getElementById('loaderOverlay');
+  if(o) setTimeout(()=>o.classList.remove('visible'),250);
+}
+
+function osmToGeoJSON(osm){
+  return{
+    type:"FeatureCollection",
+    features:osm.elements
+      .filter(el=>el.type==="way" && el.geometry)
+      .map(el=>({
+        type:"Feature",
+        properties:{name:el.tags?.name||"Senza nome"},
+        geometry:{type:"LineString",coordinates:el.geometry.map(p=>[p.lon,p.lat])}
+      }))
+  };
+}
+
+// Ensure selects and buttons in the top bar are moved into #leftControls
+document.addEventListener('DOMContentLoaded', ()=>{
+  try{
+    const left = document.getElementById('leftControls');
+    if(!left) return;
+    // ensure only the login box is visible on initial load
+    document.body.classList.add('show-login');
+    // Move controls from top-bar into leftControls so they're stacked vertically
+    document.querySelectorAll('.top-bar select, .top-bar button').forEach(el=>{
+      left.appendChild(el);
+    });
+    // enforce stacked presentation
+    left.querySelectorAll('select, button').forEach(el=>{ el.style.display='block'; el.style.width='100%'; el.style.margin='0'; });
+  }catch(e){ /* ignore */ }
+});
+
+</script>
+</body>
+</html>
